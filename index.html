@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>GRAVITY — Interactive Physics Playground</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#060607;--ink:#e8e9e4;--dim:#7d8079;--faint:#3a3c38;--lime:#c1fc00;--mono:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,monospace;--serif:"Instrument Serif",Georgia,serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);color:var(--ink);overflow:hidden;font-family:var(--mono);font-size:11px;letter-spacing:.02em;-webkit-font-smoothing:antialiased}
+canvas{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+.ui{position:fixed;z-index:2;pointer-events:none}
+.ui>*{pointer-events:auto}
+button{font:inherit;color:inherit;background:none;border:0;cursor:pointer;padding:6px 0;text-transform:uppercase;letter-spacing:.12em;color:var(--dim);transition:color .2s}
+button:hover{color:var(--ink)}
+button:focus-visible,input:focus-visible{outline:1px solid var(--lime);outline-offset:3px}
+button[aria-pressed=true],button.on{color:var(--lime)}
+#brand{top:calc(22px + env(safe-area-inset-top));left:26px}
+#brand h1{font-family:var(--serif);font-weight:400;font-size:44px;letter-spacing:.04em;line-height:.9}
+#brand h1 i{color:var(--lime);font-style:normal}
+#brand p{margin-top:10px;color:var(--dim);font-variant-numeric:tabular-nums}
+#brand p b{font-weight:400;color:var(--ink)}
+#sys{top:calc(26px + env(safe-area-inset-top));right:26px;display:flex;gap:22px}
+#presets{left:26px;bottom:calc(24px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:2px}
+#presets .lbl,.panel .lbl{color:var(--faint);text-transform:uppercase;letter-spacing:.16em;margin-bottom:6px}
+#presets button{text-align:left;padding:4px 0;display:flex;gap:12px;align-items:baseline}
+#presets button span{font-family:var(--serif);font-size:22px;text-transform:none;letter-spacing:.01em;font-style:italic}
+#presets button em{font-style:normal;width:18px;color:var(--faint)}
+#presets button.on em{color:var(--lime)}
+#presets button.on span{color:var(--ink)}
+.panel{right:26px;bottom:calc(24px + env(safe-area-inset-bottom));width:236px}
+#tools{display:flex;gap:14px;flex-wrap:wrap;margin-bottom:18px}
+.row{display:grid;grid-template-columns:1fr auto;align-items:center;margin-top:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.12em}
+.row output{color:var(--ink);font-variant-numeric:tabular-nums;letter-spacing:0}
+input[type=range]{grid-column:1/-1;-webkit-appearance:none;appearance:none;width:100%;height:18px;background:none;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:1px;background:var(--faint)}
+input[type=range]::-moz-range-track{height:1px;background:var(--faint)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:9px;height:9px;border-radius:50%;background:var(--lime);margin-top:-4px;box-shadow:0 0 10px rgba(193,252,0,.5)}
+input[type=range]::-moz-range-thumb{width:9px;height:9px;border:0;border-radius:50%;background:var(--lime)}
+#hint{left:50%;bottom:calc(26px + env(safe-area-inset-bottom));transform:translateX(-50%);color:var(--dim);transition:opacity 1.2s;text-align:center;white-space:nowrap}
+#toggle{display:none}
+#nogl{position:fixed;inset:0;display:none;place-items:center;color:var(--dim);font-family:var(--serif);font-size:24px}
+@media (max-width:720px){
+  #brand{left:18px;top:calc(16px + env(safe-area-inset-top))}#brand h1{font-size:34px}
+  #sys{left:18px;right:auto;gap:14px;flex-wrap:wrap;top:calc(76px + env(safe-area-inset-top))}
+  #presets{left:18px;right:18px;bottom:calc(14px + env(safe-area-inset-bottom));flex-direction:row;flex-wrap:wrap;gap:4px 14px}
+  #presets .lbl{display:none}#presets button span{font-size:17px}#presets button em{display:none}
+  .panel{right:18px;left:18px;width:auto;bottom:calc(64px + env(safe-area-inset-bottom));background:rgba(6,6,7,.86);padding:14px 16px 10px;display:none}
+  .panel.open{display:block}
+  #toggle{display:block}#hint{display:none}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+#rail{position:fixed;right:26px;top:50%;transform:translateY(-50%);width:1px;height:120px;background:var(--faint);z-index:2;pointer-events:none}
+#rail i{position:absolute;left:-1px;width:3px;height:20px;border-radius:2px;background:var(--lime);box-shadow:0 0 12px rgba(193,252,0,.6);top:0;transition:top .9s cubic-bezier(.2,.8,.2,1)}
+@media (max-width:720px){#rail{right:14px}}
+</style>
+</head>
+<body>
+<canvas id="c" aria-label="Particle gravity simulation. Drag to pull particles; choose a tool to place stars, black holes or explosions."></canvas>
+<div id="nogl">WebGL is not available in this browser.</div>
+
+<header class="ui" id="brand">
+  <h1>GRAVIT<i>Y</i></h1>
+</header>
+
+<div id="rail"><i></i></div>
+
+<script>
+(() => {
+"use strict";
+const canvas = document.getElementById('c');
+const gl = canvas.getContext('webgl', {alpha:false, antialias:false, preserveDrawingBuffer:true, premultipliedAlpha:true, powerPreference:'high-performance'});
+if (!gl) { document.getElementById('nogl').style.display = 'grid'; return; }
+
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const coarse = matchMedia('(pointer: coarse)').matches;
+const MAX = 60000, GU = 1e6, TAU = Math.PI * 2;
+const BG = [6/255, 6/255, 7/255];
+
+const S = {
+  N: coarse ? 8000 : 22000, G: 1, bmass: 4, pmass: 1,
+  speed: reduced ? 0.5 : 1, trail: reduced ? 0.25 : 0.82,
+  tool: 'attract', paused: false, preset: 'nebula'
+};
+
+// ---------- particles ----------
+const px = new Float32Array(MAX), py = new Float32Array(MAX), vx = new Float32Array(MAX), vy = new Float32Array(MAX);
+const vbuf = new Float32Array(MAX * 4), pr = new Float32Array(MAX);
+for (let i = 0; i < MAX; i++) pr[i] = Math.random();
+let sources = [], flashes = [];
+let W = 0, H = 0, dpr = 1, minD = 1;
+let tween = null, glowOn = !coarse;
+
+// ---------- GL ----------
+function sh(type, src) { const s = gl.createShader(type); gl.shaderSource(s, src); gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) throw gl.getShaderInfoLog(s); return s; }
+function prog(vs, fs) { const p = gl.createProgram(); gl.attachShader(p, sh(gl.VERTEX_SHADER, vs)); gl.attachShader(p, sh(gl.FRAGMENT_SHADER, fs));
+  gl.linkProgram(p); if (!gl.getProgramParameter(p, gl.LINK_STATUS)) throw gl.getProgramInfoLog(p);
+  const u = {}, n = gl.getProgramParameter(p, gl.ACTIVE_UNIFORMS);
+  for (let i = 0; i < n; i++) { const a = gl.getActiveUniform(p, i); u[a.name] = gl.getUniformLocation(p, a.name); }
+  return {p, u}; }
+
+const P = prog(`
+attribute vec4 a; uniform vec2 uHalf; uniform float uSize, uVmax; varying float vS, vR;
+void main(){ gl_Position = vec4(a.x/uHalf.x, -a.y/uHalf.y, 0., 1.); vR = a.w; gl_PointSize = uSize*(.55+.9*a.w*a.w); vS = clamp(a.z/uVmax, 0., 1.); }`, `
+precision mediump float; varying float vS, vR; uniform float uAlpha;
+void main(){ float d = length(gl_PointCoord - .5); if (d > .5) discard; float f = smoothstep(.5, .0, d);
+  vec3 cold = vec3(.30,.36,.44), mid = vec3(.86,.89,.92), lime = vec3(.757,.988,0.);
+  vec3 c = vS < .55 ? mix(cold, mid, vS/.55) : mix(mid, lime, (vS-.55)/.45);
+  c = mix(c, vR < .3 ? vec3(1.,.8,.58) : (vR > .78 ? vec3(.6,.76,1.) : c), .35);
+  gl_FragColor = vec4(c * f * uAlpha * (.55+.9*vR), 1.); }`);
+
+const Gp = prog(`
+attribute vec4 a; attribute vec4 c; uniform vec2 uHalf; uniform float uDpr; varying vec4 vC; varying float vK;
+void main(){ gl_Position = vec4(a.x/uHalf.x, -a.y/uHalf.y, 0., 1.); gl_PointSize = a.z*uDpr; vC = c; vK = a.w; }`, `
+precision mediump float; varying vec4 vC; varying float vK;
+void main(){ float d = length(gl_PointCoord - .5); if (d > .5) discard;
+  vec3 lime = vec3(.757,.988,0.);
+  if (vK < .5) { // star
+    float f = exp(-d*d*120.)*1.4 + exp(-d*d*18.)*.35 + exp(-d*d*5.)*.10; f *= smoothstep(.5,.35,d);
+    gl_FragColor = vec4(mix(vec3(1.), vC.rgb, smoothstep(.0,.12,d)) * f * vC.a, 0.);
+  } else if (vK < 1.5) { // ring flash
+    float r = vC.r; float f = exp(-pow((d - r*.46)/(.02 + .03*(1.-r)), 2.)) * vC.a + exp(-d*d*30.)*vC.a*(1.-r)*.8;
+    gl_FragColor = vec4(mix(vec3(1.), lime, r) * f, 0.);
+  } else { // black hole: opaque core + photon ring + lensing halo
+    if (d < .16) { gl_FragColor = vec4(0.,0.,0.,1.); return; }
+    float ring = exp(-pow((d-.175)/.012, 2.)) * (1. + vC.a);
+    float halo = exp(-(d-.16)*14.) * .28 * (1. + vC.a*.6);
+    gl_FragColor = vec4(lime*ring + mix(lime, vec3(.9), .5)*halo, 0.) * smoothstep(.5,.4,d);
+  } }`);
+
+const F = prog(`attribute vec2 a; void main(){ gl_Position = vec4(a,0.,1.); }`,
+  `precision mediump float; uniform vec4 uC; void main(){ gl_FragColor = uC; }`);
+
+const pBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, pBuf); gl.bufferData(gl.ARRAY_BUFFER, vbuf.byteLength, gl.DYNAMIC_DRAW);
+const gBuf = gl.createBuffer(); const gData = new Float32Array(8 * 256);
+const fBuf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, fBuf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1,-1, 3,-1, -1,3]), gl.STATIC_DRAW);
+const aP = gl.getAttribLocation(P.p, 'a'), aGa = gl.getAttribLocation(Gp.p, 'a'), aGc = gl.getAttribLocation(Gp.p, 'c'), aF = gl.getAttribLocation(F.p, 'a');
+
+function resize() {
+  dpr = Math.min(devicePixelRatio || 1, coarse ? 1.5 : 2);
+  W = innerWidth; H = innerHeight; minD = Math.min(W, H);
+  canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+  gl.viewport(0, 0, canvas.width, canvas.height);
+  gl.clearColor(BG[0], BG[1], BG[2], 1); gl.clear(gl.COLOR_BUFFER_BIT);
+}
+
+// ---------- physics helpers ----------
+const EPS = {star: 16, hole: 7, well: 110};
+const horizon = s => 7 + 2.6 * Math.sqrt(s.m) * 2;
+const starSize = s => 46 + 26 * Math.sqrt(s.m);
+const rnd = (a, b) => a + Math.random() * (b - a);
+const gauss = () => { let u = 0, v = 0; while (!u) u = Math.random(); v = Math.random(); return Math.sqrt(-2*Math.log(u)) * Math.cos(TAU*v); };
+
+function src(type, x, y, m, fixed, vx0 = 0, vy0 = 0) { return {type, x, y, vx: vx0, vy: vy0, m, fixed, pulse: 0}; }
+
+// circular speed in a softened point-mass potential
+function vcirc(r, M, eps) { return Math.sqrt(S.G * M * GU * r * r / Math.pow(r*r + eps*eps, 1.5)); }
+
+function diskAt(o, cx, cy, rmin, rmax, M, eps, cvx = 0, cvy = 0, disp = .04) {
+  const r = rmin + (rmax - rmin) * Math.pow(Math.random(), .75), a = Math.random() * TAU;
+  const c = Math.cos(a), s = Math.sin(a), v = vcirc(r, M, eps) * (1 + gauss() * disp);
+  o[0] = cx + c * r; o[1] = cy + s * r; o[2] = cvx - s * v; o[3] = cvy + c * v;
+}
+
+function com() { let M = 0, x = 0, y = 0;
+  for (const s of sources) { M += s.m; x += s.x * s.m; y += s.y * s.m; }
+  return M ? {M, x: x / M, y: y / M} : {M: 0, x: 0, y: 0}; }
+
+// ---------- presets ----------
+const PRESETS = {
+  kepler: {
+    sources: () => [src('star', 0, 0, 5, true)],
+    spawn: o => diskAt(o, 0, 0, minD * .07, minD * .48, 5, EPS.star)
+  },
+  binary: {
+    sources: () => { const d = minD * .12, m = 3.5, v = Math.sqrt(S.G * m * GU / (2 * d)) ;
+      return [src('star', -d/2, 0, m, false, 0, -v), src('star', d/2, 0, m, false, 0, v)]; },
+    spawn: o => diskAt(o, 0, 0, minD * .2, minD * .5, 7, 30)
+  },
+  horizon: {
+    sources: () => [src('hole', 0, 0, 6, true)],
+    spawn: o => diskAt(o, 0, 0, minD * .1, minD * .5, 6, EPS.hole, 0, 0, .06),
+    respawn: o => diskAt(o, 0, 0, minD * .42, minD * .55, 6, EPS.hole, 0, 0, .06)
+  },
+  triad: {
+    sources: () => { const R = minD * .1, m = 3, v = Math.sqrt(S.G * m * GU / (Math.sqrt(3) * R)), out = [];
+      for (let k = 0; k < 3; k++) { const a = k * TAU / 3 - Math.PI/2; out.push(src('star', Math.cos(a)*R, Math.sin(a)*R, m, false, -Math.sin(a)*v, Math.cos(a)*v)); }
+      return out; },
+    spawn: o => diskAt(o, 0, 0, minD * .2, minD * .52, 9, 40, 0, 0, .05)
+  },
+  supernova: {
+    sources: () => [src('hole', 0, 0, 3, true)],
+    spawn: o => { const a = Math.random() * TAU, r = rnd(10, 24), vesc = Math.sqrt(2 * S.G * 3 * GU / Math.sqrt(r*r + 49));
+      const v = vesc * rnd(.55, 1.12), sw = .18 * v;
+      o[0] = Math.cos(a) * r; o[1] = Math.sin(a) * r; o[2] = Math.cos(a) * v - Math.sin(a) * sw; o[3] = Math.sin(a) * v + Math.cos(a) * sw; }
+  },
+  nebula: {
+    sources: () => [src('well', 0, 0, 7, true)],
+    spawn: o => { let r, a;
+      if (Math.random() < .2) { r = Math.abs(gauss()) * minD * .05 + 4; a = Math.random() * TAU; }
+      else { r = Math.min(minD * .5, -Math.log(1 - Math.random() * .97) * minD * .12 + minD * .03);
+        a = Math.random() < .3 ? Math.random() * TAU : Math.floor(Math.random() * 2) * Math.PI + 2.3 * Math.log(r / (minD * .03)) + gauss() * .3; }
+      const c = Math.cos(a), s2 = Math.sin(a), v = vcirc(r, 7, 110) * (1 + gauss() * .04);
+      o[0] = c * r; o[1] = s2 * r; o[2] = -s2 * v + gauss() * 2; o[3] = c * v + gauss() * 2; }
+  }
+};
+
+const tmp = new Float32Array(4);
+function spawnInto(i, useRespawn) {
+  const p = PRESETS[S.preset];
+  (useRespawn && p.respawn ? p.respawn : p.spawn)(tmp);
+  px[i] = tmp[0]; py[i] = tmp[1]; vx[i] = tmp[2]; vy[i] = tmp[3];
+}
+
+function loadPreset(name, animate) {
+  S.preset = name;
+  moveRail();
+  sources = PRESETS[name].sources();
+  for (const s of sources) flashes.push({x: s.x, y: s.y, t: 0, life: .9, size: 260});
+  if (animate && !reduced) {
+    const n = S.N, fx = px.slice(0, n), fy = py.slice(0, n);
+    for (let i = 0; i < n; i++) spawnInto(i);
+    tween = {t: 0, dur: 1.7, fx, fy, tx: px.slice(0, n), ty: py.slice(0, n)};
+  } else { tween = null; for (let i = 0; i < S.N; i++) spawnInto(i); }
+}
+
+function setCount(n) {
+  if (tween) finishTween();
+  for (let i = S.N; i < n; i++) spawnInto(i);
+  S.N = n;
+}
+function finishTween() { tween = null; }
+
+// ---------- interaction state ----------
+const ptr = {down: false, x: 0, y: 0, mode: null, id: null};
+let intakeFlash = 0;
+
+function placeSource(type, x, y) {
+  const c = com(), m = S.bmass;
+  let vx0 = 0, vy0 = 0;
+  if (c.M > 0) { const dx = x - c.x, dy = y - c.y, r = Math.hypot(dx, dy);
+    if (r > 20) { const v = vcirc(r, c.M, 30); vx0 = -dy / r * v; vy0 = dx / r * v; } }
+  if (sources.length >= 24) sources.shift();
+  sources.push(src(type, x, y, m, false, vx0, vy0));
+  flashes.push({x, y, t: 0, life: .8, size: type === 'hole' ? 220 : 180});
+}
+
+function explode(x, y, power = 1) {
+  const R = minD * .28, R2 = R * R, imp = 520 * power / S.pmass;
+  for (let i = 0; i < S.N; i++) {
+    const dx = px[i] - x, dy = py[i] - y, d2 = dx*dx + dy*dy;
+    if (d2 < R2) { const d = Math.sqrt(d2) + 1e-3, k = imp * (1 - d / R) * (0.7 + Math.random() * .6);
+      vx[i] += dx / d * k; vy[i] += dy / d * k; }
+  }
+  for (const s of sources) if (!s.fixed) { const dx = s.x - x, dy = s.y - y, d = Math.hypot(dx, dy) + 1;
+    if (d < R) { const k = 160 * power * (1 - d / R) / s.m; s.vx += dx/d*k; s.vy += dy/d*k; } }
+  flashes.push({x, y, t: 0, life: reduced ? .5 : 1.1, size: R * 2.3});
+}
+
+// ---------- step ----------
+const SX = new Float32Array(32), SY = new Float32Array(32), SGM = new Float32Array(32), SE = new Float32Array(32), SH = new Float32Array(32);
+function step(dt) {
+  const G = S.G * GU;
+  // sources: mutual gravity + merging
+  for (const a of sources) { if (a.fixed) continue; let ax = 0, ay = 0;
+    for (const b of sources) { if (a === b) continue; const dx = b.x - a.x, dy = b.y - a.y, r2 = dx*dx + dy*dy + 400, f = G * b.m / (r2 * Math.sqrt(r2)); ax += dx * f; ay += dy * f; }
+    a.vx += ax * dt; a.vy += ay * dt; }
+  for (const a of sources) if (!a.fixed) { a.x += a.vx * dt; a.y += a.vy * dt; }
+  for (let i = 0; i < sources.length; i++) for (let j = i + 1; j < sources.length; j++) {
+    const a = sources[i], b = sources[j], rr = (a.type === 'hole' ? horizon(a) : 10) + (b.type === 'hole' ? horizon(b) : 10);
+    if ((a.x-b.x)**2 + (a.y-b.y)**2 < rr*rr * .5) {
+      const keep = (b.fixed || (b.type === 'hole' && a.type !== 'hole') || (b.m > a.m && !a.fixed)) ? b : a, gone = keep === a ? b : a, M = a.m + b.m;
+      if (!keep.fixed) { keep.vx = (a.vx*a.m + b.vx*b.m) / M; keep.vy = (a.vy*a.m + b.vy*b.m) / M; keep.x = (a.x*a.m + b.x*b.m)/M; keep.y = (a.y*a.m + b.y*b.m)/M; }
+      keep.m = Math.min(M, 30); keep.pulse = 1;
+      sources.splice(sources.indexOf(gone), 1);
+      explode(keep.x, keep.y, .9); j = sources.length; i = -1; break;
+    }
+  }
+  // flatten
+  let n = 0;
+  for (const s of sources) { SX[n] = s.x; SY[n] = s.y; SGM[n] = G * s.m; const e = EPS[s.type]; SE[n] = e*e; SH[n] = s.type === 'hole' ? horizon(s) ** 2 : -1; n++; }
+  if (ptr.down && (ptr.mode === 'attract' || ptr.mode === 'repel')) {
+    SX[n] = ptr.x; SY[n] = ptr.y; SGM[n] = (ptr.mode === 'repel' ? -1.6 : 1) * G * 3.2 * (ptr.mode === 'repel' ? 1 / S.pmass : 1); SE[n] = 900; SH[n] = -1; n++;
+  }
+  const lx = W * .5 * 1.6 + 200, ly = H * .5 * 1.6 + 200, N = S.N;
+  let eaten = 0;
+  for (let i = 0; i < N; i++) {
+    let x = px[i], y = py[i], ax = 0, ay = 0, dead = false;
+    for (let k = 0; k < n; k++) {
+      const dx = SX[k] - x, dy = SY[k] - y, d2 = dx*dx + dy*dy;
+      if (d2 < SH[k]) { dead = true; break; }
+      const r2 = d2 + SE[k], f = SGM[k] / (r2 * Math.sqrt(r2));
+      ax += dx * f; ay += dy * f;
+    }
+    if (dead || x > lx || x < -lx || y > ly || y < -ly || x !== x) { if (dead) eaten++; spawnInto(i, true); continue; }
+    const nvx = vx[i] + ax * dt, nvy = vy[i] + ay * dt;
+    vx[i] = nvx; vy[i] = nvy; px[i] = x + nvx * dt; py[i] = y + nvy * dt;
+  }
+  if (eaten) { for (const s of sources) if (s.type === 'hole') { s.pulse = Math.min(1, s.pulse + eaten * .004); if (!s.fixed || s.m < 14) s.m = Math.min(16, s.m + eaten * S.pmass * 2e-5); } }
+}
+
+// ---------- render ----------
+function drawFade(alpha) {
+  gl.useProgram(F.p); gl.bindBuffer(gl.ARRAY_BUFFER, fBuf);
+  gl.enableVertexAttribArray(aF); gl.vertexAttribPointer(aF, 2, gl.FLOAT, false, 0, 0);
+  gl.enable(gl.BLEND);
+  // kill 8-bit residue so trails fully vanish
+  gl.blendEquation(gl.FUNC_REVERSE_SUBTRACT); gl.blendFunc(gl.ONE, gl.ONE);
+  gl.uniform4f(F.u.uC, 1.5/255, 1.5/255, 1.5/255, 0); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.blendEquation(gl.FUNC_ADD); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+  gl.uniform4f(F.u.uC, BG[0], BG[1], BG[2], alpha); gl.drawArrays(gl.TRIANGLES, 0, 3);
+  gl.disableVertexAttribArray(aF);
+}
+
+function render(t) {
+  const N = S.N;
+  drawFade(tween ? .35 : (1 - S.trail) * .9 + .04);
+  // particles
+  for (let i = 0, j = 0; i < N; i++, j += 4) {
+    vbuf[j] = px[i]; vbuf[j+1] = py[i]; vbuf[j+2] = Math.sqrt(vx[i]*vx[i] + vy[i]*vy[i]); vbuf[j+3] = pr[i];
+  }
+  if (tween) { const e = tween.t / tween.dur, k = e < .5 ? 4*e*e*e : 1 - Math.pow(-2*e + 2, 3) / 2, m = Math.min(N, tween.fx.length),
+      b = Math.sin(Math.PI * k), sw = b * 1.5, cs = Math.cos(sw), sn = Math.sin(sw), sc = 1 - .18 * b;
+    for (let i = 0, j = 0; i < m; i++, j += 4) { const x = (tween.fx[i] + (tween.tx[i] - tween.fx[i]) * k) * sc, y = (tween.fy[i] + (tween.ty[i] - tween.fy[i]) * k) * sc;
+      vbuf[j] = x * cs - y * sn; vbuf[j+1] = x * sn + y * cs; vbuf[j+2] = 230 * b * (.4 + pr[i]); } }
+  gl.useProgram(P.p); gl.bindBuffer(gl.ARRAY_BUFFER, pBuf);
+  gl.bufferSubData(gl.ARRAY_BUFFER, 0, vbuf.subarray(0, N * 4));
+  gl.enableVertexAttribArray(aP); gl.vertexAttribPointer(aP, 4, gl.FLOAT, false, 0, 0);
+  gl.uniform2f(P.u.uHalf, W/2, H/2); gl.uniform1f(P.u.uSize, (N > 40000 ? 1.7 : 2.1) * dpr);
+  gl.uniform1f(P.u.uVmax, 340 * Math.sqrt(Math.max(S.G, .2)));
+  gl.uniform1f(P.u.uAlpha, Math.min(.75, 9000 / N * .4 + .2) * (tween ? 1 - .65 * Math.sin(Math.PI * Math.min(1, tween.t / tween.dur)) : 1));
+  gl.blendFunc(gl.ONE, gl.ONE);
+  gl.drawArrays(gl.POINTS, 0, N);
+  if (glowOn) { gl.uniform1f(P.u.uSize, 6 * dpr); gl.uniform1f(P.u.uAlpha, .05);
+    gl.drawArrays(gl.POINTS, 0, N); }
+  gl.disableVertexAttribArray(aP);
+
+  // glow sprites (sources, flashes, pointer)
+  let g = 0; const put = (x, y, size, kind, r, gg, b, a) => { if (g >= 256) return; const o = g * 8; gData[o]=x; gData[o+1]=y; gData[o+2]=size; gData[o+3]=kind; gData[o+4]=r; gData[o+5]=gg; gData[o+6]=b; gData[o+7]=a; g++; };
+  for (const f of flashes) { const k = f.t / f.life; put(f.x, f.y, f.size * (.25 + .75 * (1 - Math.pow(1-k, 3))), 1, k, 0, 0, (1 - k) * .9); }
+  for (const s of sources) {
+    if (s.type === 'hole') put(s.x, s.y, horizon(s) / .16, 2, 0, 0, 0, s.pulse);
+    else if (s.type === 'star') put(s.x, s.y, starSize(s) * (1 + s.pulse * .3), 0, .82, .96, .55, .9 + s.pulse);
+  }
+  if (ptr.down && (ptr.mode === 'attract' || ptr.mode === 'repel')) put(ptr.x, ptr.y, 70 + Math.sin(t * .006) * 6, 1, ptr.mode === 'repel' ? .25 : .7, 0, 0, .5);
+  if (g) {
+    gl.useProgram(Gp.p); gl.bindBuffer(gl.ARRAY_BUFFER, gBuf); gl.bufferData(gl.ARRAY_BUFFER, gData.subarray(0, g * 8), gl.STREAM_DRAW);
+    gl.enableVertexAttribArray(aGa); gl.enableVertexAttribArray(aGc);
+    gl.vertexAttribPointer(aGa, 4, gl.FLOAT, false, 32, 0); gl.vertexAttribPointer(aGc, 4, gl.FLOAT, false, 32, 16);
+    gl.uniform2f(Gp.u.uHalf, W/2, H/2); gl.uniform1f(Gp.u.uDpr, dpr);
+    gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.drawArrays(gl.POINTS, 0, g);
+    gl.disableVertexAttribArray(aGa); gl.disableVertexAttribArray(aGc);
+  }
+}
+
+// ---------- loop ----------
+let last = performance.now(), slow = 0, sub2 = 2, ema = 16;
+function frame(t) {
+  let dt = Math.min((t - last) / 1000, 1 / 30); last = t;
+  ema += (dt * 1000 - ema) * .05;
+  if (!tween && t > 2500) { if (ema > 21) { slow++; } else slow = Math.max(0, slow - 1);
+    if (slow > 50) { slow = 0; if (glowOn) glowOn = false; else if (sub2 === 2) sub2 = 1; else if (S.N > 4000) S.N = Math.floor(S.N * .85); } }
+  if (tween) { tween.t += dt; if (tween.t >= tween.dur) finishTween(); }
+  else if (!S.paused) { const h = dt * S.speed / sub2; for (let q = 0; q < sub2; q++) step(h); }
+  for (const s of sources) s.pulse *= .96;
+  for (const f of flashes) f.t += dt; flashes = flashes.filter(f => f.t < f.life);
+  render(t);
+  requestAnimationFrame(frame);
+}
+
+// ---------- input ----------
+function world(e) { return [e.clientX - W/2, e.clientY - H/2]; }
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('pointerdown', e => {
+  const [x, y] = world(e); hideHint();
+  const mode = e.button === 2 ? 'repel' : S.tool;
+  if (mode === 'star' || mode === 'hole') return placeSource(mode, x, y);
+  if (mode === 'explode') return explode(x, y);
+  canvas.setPointerCapture(e.pointerId);
+  Object.assign(ptr, {down: true, x, y, mode, id: e.pointerId});
+});
+canvas.addEventListener('pointermove', e => { if (ptr.down && e.pointerId === ptr.id) [ptr.x, ptr.y] = world(e); });
+const up = e => { if (e.pointerId === ptr.id) { ptr.down = false; ptr.id = null; } };
+canvas.addEventListener('pointerup', up); canvas.addEventListener('pointercancel', up);
+
+const ORDER = ['nebula', 'kepler', 'binary', 'horizon', 'triad', 'supernova'];
+const rail = document.querySelector('#rail i');
+function moveRail() { const i = ORDER.indexOf(S.preset); rail.style.top = (i / (ORDER.length - 1)) * 100 + '%'; rail.style.transform = 'translateY(' + (-i / (ORDER.length - 1) * 100) + '%)'; }
+function go(d) { if (tween) return; loadPreset(ORDER[(ORDER.indexOf(S.preset) + d + ORDER.length) % ORDER.length], true); }
+let wAcc = 0, wLock = 0;
+addEventListener('wheel', e => { e.preventDefault(); const n = performance.now(); if (n < wLock) return; wAcc += e.deltaY; if (Math.abs(wAcc) > 60) { go(wAcc > 0 ? 1 : -1); wAcc = 0; wLock = n + 1400; } }, {passive: false});
+let ty = null, tt = 0;
+addEventListener('touchstart', e => { ty = e.touches[0].clientY; tt = performance.now(); }, {passive: true});
+addEventListener('touchend', e => { if (ty === null) return; const dy = ty - e.changedTouches[0].clientY; if (Math.abs(dy) > 110 && performance.now() - tt < 350) go(dy > 0 ? 1 : -1); ty = null; }, {passive: true});
+function togglePause() { S.paused = !S.paused; }
+addEventListener('keydown', e => {
+  if (e.key === ' ') { e.preventDefault(); togglePause(); }
+  else if (e.key === 'ArrowDown' || e.key === 'PageDown') { e.preventDefault(); go(1); }
+  else if (e.key === 'ArrowUp' || e.key === 'PageUp') { e.preventDefault(); go(-1); }
+  else if (e.key === 'r' || e.key === 'R') loadPreset(S.preset, true);
+});
+
+let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(resize, 120); });
+resize(); loadPreset('nebula', false);
+requestAnimationFrame(t => { last = t; frame(t); });
+})();
+</script>
+</body>
+</html>
